@@ -20,7 +20,7 @@ const cocokSandi = async (sandi, simpanan) => { const [g, h] = simpanan.split(':
 const PALSU = '00'.repeat(16) + ':' + '00'.repeat(32);   // bentuknya sah, tapi tidak cocok dengan password mana pun
 const HURUF = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // tanpa I, L, O, 0, 1 yang mudah tertukar
 const kodeBaru = () => Array.from({ length:16 }, (_, i) => (i && i % 4 === 0 ? '-' : '') + HURUF[randomInt(HURUF.length)]).join('');
-const rapikan = kode => typeof kode === 'string' ? kode.slice(0, 40).toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+const rapikan = kode => typeof kode === 'string' ? kode.slice(0, 40).toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1') : '';   // 0 dan O, juga 1, I, dan L, dianggap sama
 const tokenBaru = () => randomBytes(32).toString('base64url');
 
 /* ---------- Pemeriksaan masukan ---------- */
@@ -47,7 +47,7 @@ const TERBUKA = {
     if (d.izin !== true) tolak(400, 'Persetujuan orang tua diperlukan.');
     const kemajuan = Object.entries(d.kemajuan ?? {}).map(([k, b]) => { const [gim, usia, tingkat] = k.split(':'); return { gim, usia:+usia, tingkat:+tingkat, bintang:b }; });
     if (!kemajuan.every(k => cekTingkat(k) && bulat(k.bintang, 1, 3))) tolak(400, 'Kemajuan tidak terbaca.');
-    const lepas = await jatah('kode', 60), [grup] = await tanya('select id from grup where kode = $1', [rapikan(d.kode)]);
+    const lepas = await jatah('kode', 60), [grup] = await tanya("select id from grup where translate(kode, 'OIL', '011') = $1", [rapikan(d.kode)]);
     if (!grup) tolak(403, 'Kode undangan tidak dikenal.');
     await lepas();
     const cadangan = kodeBaru(), token = tokenBaru();
