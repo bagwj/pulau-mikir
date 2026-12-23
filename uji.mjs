@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { buat, bintang, menang, GIM, USIA, TINGKAT, SOAL, WARNA, BENDA, BENTUK } from './soal.js';
+import { MAINAN, HEWAN, EFEK, jarak } from './mainan.js';
 
 /* ---------- Pemecah soal: menghitung ulang jawaban hanya dari yang terlihat di layar ---------- */
 const kunci = JSON.stringify;
@@ -79,6 +80,17 @@ test('balapan: yang benar lebih banyak menang, waktu hanya pemecah seri', () => 
 });
 
 /* ---------- Server ---------- */
+test('mainan usia 1–2: tidak sampai ke server, data lengkap, bunyi wajar, sentuhan meleset dihitung untuk yang terdekat', () => {
+  assert.ok(!USIA.includes(1), 'server memakai daftar USIA ini, dan akun untuk usia 1–2 tidak boleh ada');
+  for (const kunci of ['id', 'nama', 'ikon', 'ajak']) assert.equal(new Set(MAINAN.map(m => m[kunci])).size, MAINAN.length, kunci);
+  assert.equal(new Set(HEWAN.map(h => h[1])).size, HEWAN.length); assert.ok(HEWAN.filter(h => h[3]).length > 6, 'enam hewan tampil bersamaan, jadi pilihannya harus lebih dari enam');
+  for (const n of [...Object.values(EFEK), ...HEWAN.map(h => h[3] ?? [])].flat()) {
+    assert.ok(n.d > 0 && (n.t ?? 0) + n.d <= 1.3 && n.v > 0 && n.v <= .8, JSON.stringify(n)); assert.ok((n.w === 'derau' ? n.s : n.f).every(f => f >= 50 && f <= 4200), JSON.stringify(n));
+  }
+  const kotak = (left, top, right, bottom) => ({ left, top, right, bottom }), a = kotak(0, 0, 100, 100), b = kotak(90, 0, 190, 100);
+  assert.ok(jarak(a, 50, 50) < 1); assert.ok(jarak(a, 130, 140) > 49.9 && jarak(a, 130, 140) < 50.2); assert.ok(jarak(b, 97, 50) > jarak(a, 92, 50) && jarak(a, 93, 50) < jarak(b, 93, 50), 'di dua kotak yang bertumpuk, pusat yang lebih dekat menang');
+});
+
 const alamat = process.env.DATABASE_URL;
 if (alamat && !['localhost', '127.0.0.1'].includes(new URL(alamat).hostname)) throw new Error('Uji server mengosongkan semua tabel. DATABASE_URL harus menunjuk ke Postgres di komputer ini.');
 test('server', { skip:!alamat && 'DATABASE_URL tidak diisi' }, async t => {
