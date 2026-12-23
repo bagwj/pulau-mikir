@@ -1,12 +1,13 @@
 // Tampilan dan alur Pulau Mikir. Soal dari soal.js; akun, papan, dan rekaman lawan dari server/api.mjs.
 import { USIA, TINGKAT, SOAL, PULAU, GIM, WARNA, BENDA, acak, buat, bintang, nilai, menang } from './soal.js';
+import { MAINAN, mulai } from './mainan.js';
 
 const API = 'https://br-flat-surf-bidzouke-api.compute.c-5.ap-southeast-1.aws.neon.tech/';   // harus sama dengan connect-src di index.html
 const $ = q => document.querySelector(q), isi = $('#isi'), panel = $('#panel');
 const jeda = ms => new Promise(s => setTimeout(s, ms));
 const aman = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt()};`);
 const bulat = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
-const RENTANG = { 3:'3–5', 6:'6–9', 10:'10–12' };
+const RENTANG = { 1:'1–2', 3:'3–5', 6:'6–9', 10:'10–12' };
 const HEWAN = [['🦌', 'Kancil'], ['🐢', 'Penyu'], ['🦅', 'Elang'], ['🦎', 'Komodo'], ['🐯', 'Harimau'], ['🦏', 'Badak'], ['🐘', 'Gajah'], ['🐳', 'Paus']], PER_HEWAN = 15;
 const PENJELASAN = { berapa:'Hitung, lalu pilih hasilnya.', lebih:'Bandingkan, lalu pilih satu.', hilang:'Ingat gambarnya, lalu cari yang hilang.', urut:'Ingat urutannya dari kiri ke kanan.',
   beda:'Temukan satu yang berbeda.', warna:'Tunjuk warna atau kata yang diminta.', pola:'Tebak lanjutannya.', kotak:'Cari isi kotak yang kosong.' };
@@ -18,7 +19,7 @@ const ambil = k => { try { return JSON.parse(localStorage.getItem(k)) ?? {}; } c
 const taruh = (k, v) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} };
 const profil = o => ({ usia:USIA.includes(o.usia) ? o.usia : 6, avatar:bulat(o.avatar, 0, HEWAN.length - 1) ? o.avatar : 0, kemajuan:bacaKemajuan(o.kemajuan) });
 const mentah = ambil('pulaumikir'), mentahAkun = ambil('pulaumikir:akun');
-const tamu = { ...profil(mentah), bunyi:mentah.bunyi !== false };
+const tamu = { ...profil(mentah), bunyi:mentah.bunyi !== false, kecil:mentah.kecil === true };   // kecil = tab usia 1–2 terpilih. Hanya dicatat di perangkat ini, tidak pernah dikirim ke server.
 let akun = typeof mentahAkun.nama === 'string' ? { ...profil(mentahAkun), nama:mentahAkun.nama, token:String(mentahAkun.token ?? ''), grup:mentahAkun.grup, ubah:mentahAkun.ubah, antre:Array.isArray(mentahAkun.antre) ? mentahAkun.antre : [] } : null;
 const simpan = () => { taruh('pulaumikir', tamu); taruh('pulaumikir:akun', akun); };
 const aktif = () => akun ?? tamu;
@@ -72,10 +73,11 @@ const benihMonster = r => Object.keys(GIM).indexOf(r.gim) * 1009 + r.usia * 101 
 
 /* ---------- Suara ---------- */
 let ac, suaraId;   // suaraId = suara Bahasa Indonesia di perangkat ini. Suara bahasa lain tidak pernah dipakai.
+const nyala = () => { ac ??= new AudioContext(); if (ac.state !== 'running') ac.resume(); return ac; };
+document.addEventListener('pointerup', () => ac && nyala());   // di layar sentuh, browser baru mengizinkan bunyi saat jari diangkat
 function sfx(f, dur, type = 'triangle', to = f, tunda = 0, vol = .09) {
   if (tamu.bunyi) try {
-    ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume();
-    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + tunda;
+    nyala(); const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + tunda;
     o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
     o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
@@ -92,8 +94,8 @@ function ucap(teks) {
 /* ---------- Pindah tampilan. Tombol kembali di ponsel ikut bekerja. ---------- */
 let ronde = null;   // ronde yang sedang berjalan; ronde lama berhenti sendiri begitu nilainya berganti
 function tampil(v) {
-  ronde = null; window.speechSynthesis?.cancel(); isi.className = '';
-  ({ beranda, pulau, main:pulau, papan })[v?.di in { pulau:1, main:1, papan:1 } ? v.di : 'beranda'](v?.i);
+  ronde = null; if (sembarang) { sembarang = null; akhirKecil = Date.now(); } window.speechSynthesis?.cancel(); isi.className = '';
+  ({ beranda, pulau, main:pulau, papan, mainan })[v?.di in { pulau:1, main:1, papan:1, mainan:1 } ? v.di : 'beranda'](v?.i);
   scrollTo(0, 0); $('#isi h1, #isi h2').focus({ preventScroll:true });
   if (v?.di === 'main' || v?.di === 'balap') history.back();   // ronde tidak bisa dilanjutkan setelah dimuat ulang, jadi langkah riwayatnya dilewati
 }
@@ -107,9 +109,10 @@ function beranda() {
     <div class="kepala"><button class="aku" data-aksi="avatar" aria-label="Ganti hewan. Sekarang ${nm}, ${jumlah()} bintang."><span aria-hidden="true">${gb}</span><span><b>${aman(akun?.nama ?? nm)}</b><small>⭐ ${jumlah()}</small></span></button>
       <div class="baris">${tombolBunyi()}<button data-aksi="akun">${!akun ? 'Masuk' : akun.token ? 'Akun' : 'Masuk lagi'}</button></div></div>
     <h1 class="judul" tabindex="-1" aria-label="Pulau Mikir">${[...'Pulau Mikir'].map((c, i) => `<i aria-hidden="true" style="--i:${i}">${c}</i>`).join('')}</h1>
-    <div class="baris usia" role="group" aria-label="Pilih usia"><b>Usia</b>${USIA.map(u => `<button class="tab" data-aksi="usia" data-u="${u}" aria-pressed="${u === a.usia}" aria-label="${RENTANG[u]} tahun">${RENTANG[u]}</button>`).join('')}</div>
-    <div class="peta">${PULAU.map((p, i) => { const n = p.gim.reduce((s, g) => { for (let t = 1; t <= TINGKAT; t++) s += capaian(g, a.usia, t); return s; }, 0); return `<button data-aksi="pulau" data-i="${i}">${gambarPulau(i)}<b>${p.nama}</b><span>⭐ ${n} dari ${p.gim.length * TINGKAT * 3}</span></button>`; }).join('')}</div>
-    <div class="baris aksi"><button class="utama" data-aksi="balapan">🏁 Balapan</button><button data-aksi="papan">🏆 Peringkat</button></div></section>`;
+    <div class="baris usia" role="group" aria-label="Pilih usia"><b>Usia</b>${[1, ...USIA].map(u => `<button class="tab" data-aksi="usia" data-u="${u}" aria-pressed="${u === (tamu.kecil ? 1 : a.usia)}" aria-label="${RENTANG[u]} tahun">${RENTANG[u]}</button>`).join('')}</div>
+    ${tamu.kecil ? `<div class="rak">${MAINAN.map((m, i) => `<button data-aksi="mainan" data-i="${i}" style="--c:${m.warna}"><span aria-hidden="true">${m.ikon}</span>${m.nama}</button>`).join('')}</div>
+    <p class="pesan"><b>Untuk orang tua:</b> temani anak, sebut nama bendanya, dan tirukan bunyinya bersama. WHO tidak menganjurkan layar untuk usia 1 tahun, dan paling lama 1 jam sehari untuk usia 2 tahun. Mainan ini berhenti sendiri setelah 10 menit.</p></section>` : `<div class="peta">${PULAU.map((p, i) => { const n = p.gim.reduce((s, g) => { for (let t = 1; t <= TINGKAT; t++) s += capaian(g, a.usia, t); return s; }, 0); return `<button data-aksi="pulau" data-i="${i}">${gambarPulau(i)}<b>${p.nama}</b><span>⭐ ${n} dari ${p.gim.length * TINGKAT * 3}</span></button>`; }).join('')}</div>
+    <div class="baris aksi"><button class="utama" data-aksi="balapan">🏁 Balapan</button><button data-aksi="papan">🏆 Peringkat</button></div></section>`}`;
 }
 const CONTOH = { berapa:['🍎', '🍎', '🍎'], lebih:['🎈', '|', '🎈', '🎈'], hilang:['🐱', '❓', '🐶'], urut:['🚗', '🌙', '⭐'], beda:['lingkaran', 'lingkaran', 'bintang', 'lingkaran'].map(b => ({ b, w:2 })), warna:[0, 2, 1].map(w => ({ b:'cat', w })),
   pola:[{ b:'segitiga', w:4 }, { b:'kotak', w:2 }, { b:'segitiga', w:4 }, '❓'], kotak:[{ b:'hati', w:0 }, { b:'hati', w:2 }, '❓'] };
@@ -119,6 +122,25 @@ function pulau(i) {
     ${usia === 3 && !suaraId ? '<p class="kartu">Perangkat ini belum punya suara Bahasa Indonesia, jadi soal tidak dibacakan. Bacakan soalnya untuk anak, atau pasang suaranya di pengaturan perangkat.</p>' : ''}
     <div class="gim2">${p.gim.map(g => { let kini = 0; return `<div class="kartu gim"><div class="baris"><div><h3>${GIM[g]}</h3><p>${PENJELASAN[g]}</p></div><div class="mini" aria-hidden="true">${CONTOH[g].map(gambar).join('')}</div></div><div class="jalur">
       ${Array.from({ length:TINGKAT }, (_, k) => { const t = k + 1, b = capaian(g, usia, t), buka = t === 1 || capaian(g, usia, k) > 0; if (buka && !b) kini ||= t; return `<button data-aksi="main" data-g="${g}" data-t="${t}" ${buka ? '' : 'disabled'} class="${kini === t ? 'kini' : ''}" aria-label="${GIM[g]}, tingkat ${t}${t === TINGKAT ? ', monster raja' : ''}, ${buka ? b + ' bintang' : 'terkunci'}">${t === TINGKAT ? '👑' : t}${b ? gambarBintang(b) : `<small>${buka ? 'Main' : '🔒'}</small>`}</button>`; }).join('')}</div></div>`; }).join('')}</div></section>`;
+}
+
+/* ---------- Mainan usia 1–2 tahun: tanpa skor dan tanpa server ---------- */
+let mulaiKecil = 0, akhirKecil = 0, sembarang = null;   // sembarang = satu gerakan acak di mainan yang terbuka, untuk tombol huruf di papan ketik
+function mainan(i) {
+  const m = MAINAN[i] ?? MAINAN[0]; if (Date.now() - akhirKecil > 5 * 60e3) mulaiKecil = Date.now();
+  isi.innerHTML = `<section><h2 class="sr" tabindex="-1">${m.nama}</h2><div id="mainan" class="${m.id}"></div><button id="keluar"><span aria-hidden="true">✕</span> tahan<span class="sr"> untuk keluar</span></button><p id="kata"></p></section>`;
+  const w = $('#mainan'), keluar = $('#keluar'), kata = $('#kata'); let giliran = 0, tahan;
+  // Kata yang dibacakan juga ditulis, supaya orang tua bisa membacakannya kalau perangkat ini tidak punya suara Bahasa Indonesia.
+  const bilang = (teks, tunda = 0) => { const ini = ++giliran; kata.textContent = teks; window.speechSynthesis?.cancel(); const baca = () => ini === giliran && w.isConnected && tamu.bunyi && ucap(teks); tunda ? setTimeout(baca, tunda) : baca(); };
+  sembarang = mulai(m, w, { ac:() => tamu.bunyi ? nyala() : null, bilang }); bilang(m.ajak);
+  // Tombol keluar harus ditahan, karena anak kecil mengetuk apa saja, dan batal kalau jari lain sedang bermain. Papan ketik dan pembaca layar (detail 0) tidak perlu menahan.
+  const lepas = () => { clearTimeout(tahan); keluar.classList.remove('tahan'); };
+  keluar.addEventListener('pointerdown', () => { lepas(); keluar.classList.add('tahan'); tahan = setTimeout(() => history.back(), 1200); }); for (const x of ['pointerup', 'pointerleave', 'pointercancel']) keluar.addEventListener(x, lepas); for (const x of ['pointerdown', 'pointermove']) w.addEventListener(x, lepas);
+  keluar.addEventListener('click', e => { if (e.detail) kata.textContent = 'Tahan ✕ untuk keluar'; else history.back(); }); keluar.addEventListener('contextmenu', e => e.preventDefault());
+  setTimeout(() => {
+    if (!w.isConnected) return; sembarang = null; akhirKecil = 0;   // boleh lanjut kalau orang tua membukanya lagi
+    isi.className = 'main'; isi.innerHTML = '<section><div class="kartu hasil"><p style="font-size:84px;line-height:1.1" aria-hidden="true">👋</p><h2 tabindex="-1">Dadah, sampai nanti!</h2><p>Sudah 10 menit. Simpan dulu layarnya, lalu lanjut bermain tanpa layar.</p><button class="utama" data-aksi="mundur">Selesai</button></div></section>'; $('#isi h2').focus(); if (tamu.bunyi) ucap('Dadah, sampai nanti!');
+  }, mulaiKecil + 10 * 60e3 - Date.now());
 }
 
 /* ---------- Main ---------- */
@@ -277,7 +299,7 @@ let calonLawan;
 /* ---------- Tombol dan papan ketik ---------- */
 const AKSI = {
   ...PANEL, balapan, bunyi() { tamu.bunyi = !tamu.bunyi; simpan(); window.speechSynthesis?.cancel(); document.querySelectorAll('[data-aksi=bunyi]').forEach(b => b.outerHTML = tombolBunyi()); $('[data-aksi=bunyi]').focus(); lagu(660); },
-  usia(d) { ubah({ usia:+d.u }); beranda(); $(`[data-u="${d.u}"]`).focus(); }, pulau:d => buka({ di:'pulau', i:+d.i }), papan:() => buka({ di:'papan' }), muat:papan, mundur:() => history.back(),
+  usia(d) { tamu.kecil = d.u === '1'; if (tamu.kecil) simpan(); else ubah({ usia:+d.u }); beranda(); $(`[data-u="${d.u}"]`).focus(); }, pulau:d => buka({ di:'pulau', i:+d.i }), mainan:d => buka({ di:'mainan', i:+d.i }), papan:() => buka({ di:'papan' }), muat:papan, mundur:() => history.back(),
   main(d) { history.pushState({ ...history.state, di:'main' }, ''); AKSI.ronde(d); }, ronde:d => mainkan({ gim:d.g, usia:aktif().usia, tingkat:+d.t }), jawab:d => ronde?.jawab?.(+d.i), terus:() => ronde?.terus?.(), ucap:() => ronde && ucap(ronde.ucapan),
   mulaiBalapan() { panel.close(); if (history.state?.di !== 'balap') history.pushState({ di:'balap' }, ''); mainkan(calonLawan); },
   tutup:() => panel.close(), pilihHewan(d) { ubah({ avatar:+d.i }); panel.close(); beranda(); }, acakNama() { const satu = s => { const a = s.split(' '); return a[Math.random() * a.length | 0]; }; panel.querySelector('[name=nama]').value = `${satu('tupai kancil lumba elang penyu panda koala rusa')}-${satu('ceria lincah pintar gesit riang jago')}-${10 + (Math.random() * 90 | 0)}`; },
@@ -286,10 +308,12 @@ const AKSI = {
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-aksi]'); if (b && !b.disabled) AKSI[b.dataset.aksi](b.dataset, b); });
 document.addEventListener('keydown', e => {
-  if (!ronde?.jawab || panel.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (panel.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (sembarang) { if (e.key === 'Escape') history.back(); else if (!e.repeat && /^[\p{L}\p{N}]$/u.test(e.key)) sembarang(); return; }
+  if (!ronde?.jawab) return;
   const b = [...$('#pilihan').children], i = b.indexOf(document.activeElement), kol = getComputedStyle($('#pilihan')).gridTemplateColumns.split(' ').length, ke = { ArrowRight:i + 1, ArrowLeft:i - 1, ArrowDown:i < 0 ? 0 : i + kol, ArrowUp:i - kol }[e.key];
   if (/^[1-9]$/.test(e.key) && b.length <= 9 && b[e.key - 1]) ronde.jawab(e.key - 1); else if (ke !== undefined) { b[ke]?.focus(); e.preventDefault(); }
 });
 
 if (!history.state) history.replaceState({ di:'beranda' }, '');
-tampil(history.state); segarkan().then(j => { if (j.ok && $('.peta')) beranda(); });
+tampil(history.state); segarkan().then(j => { if (j.ok && $('.peta, .rak')) beranda(); });
