@@ -1,0 +1,11 @@
+{
+  "name": "pulau-mikir",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test uji.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}
